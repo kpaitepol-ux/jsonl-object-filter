@@ -18,8 +18,8 @@
 
 import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 
-const INPUT_DIR = '/input';
-const OUTPUT_DIR = '/output';
+const INPUT_DIR = process.env.MAKEFUN_INPUT_DIR || '/input';
+const OUTPUT_DIR = process.env.MAKEFUN_OUTPUT_DIR || '/output';
 
 const LF = 0x0a;
 const CR = 0x0d;
@@ -97,4 +97,3 @@ function main(): void {
 }
 
 main();
-process.exit(0);
