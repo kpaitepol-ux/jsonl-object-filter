@@ -1,0 +1,94 @@
+// JSONL object filter — first to pass (make.fun).
+//
+// Reads /input/<id>.in (the one file in /input), writes the lines that are a
+// single RFC 8259 JSON value whose top level is an object, byte for byte, with
+// one LF after each, to /output/<id>.out. Writes an empty file when none pass.
+//
+// Lines end at LF only. A CR is a byte of its line (JSON white space), a lone
+// CR never ends a line, and a last line without LF is a line like any other.
+// Node's readline is not used: it drops the CR before an LF and also ends a
+// line at a bare CR.
+
+import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+
+const INPUT_DIR = '/input';
+const OUTPUT_DIR = '/output';
+
+const LF = 0x0a;
+const CR = 0x0d;
+
+function isObjectLine(line: Buffer): boolean {
+  // Spaces and tabs around the value are bytes of the line, and the RFC allows
+  // them (plus CR and LF) as white space. Anything else beside the marks makes
+  // the line malformed: JSON.parse is stricter than the RFC on nothing here,
+  // but it accepts plain JS-only forms? No: JSON.parse is the RFC grammar.
+  let text: string;
+  try {
+    text = line.toString('utf8');
+  } catch {
+    return false;
+  }
+  if (text.length === 0) return false;
+  // Quick reject: an object's first non-white-space byte must be '{'.
+  let i = 0;
+  while (i < text.length) {
+    const c = text.charCodeAt(i);
+    if (c === 0x20 || c === 0x09 || c === CR || c === LF) { i += 1; continue; }
+    break;
+  }
+  if (i >= text.length || text.charCodeAt(i) !== 0x7b) return false;
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return false;
+  }
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function filter(input: Buffer): Buffer {
+  const out: Buffer[] = [];
+  let start = 0;
+  const n = input.length;
+  for (let i = 0; i < n; i += 1) {
+    if (input[i] === LF) {
+      const line = input.subarray(start, i);
+      if (isObjectLine(line)) {
+        out.push(line, Buffer.from([LF]));
+      }
+      start = i + 1;
+    }
+  }
+  // A last line with no LF after it (only when the file does not end in LF).
+  if (start < n) {
+    const line = input.subarray(start, n);
+    if (isObjectLine(line)) {
+      out.push(line, Buffer.from([LF]));
+    }
+  }
+  return Buffer.concat(out);
+}
+
+function main(): void {
+  let files: string[];
+  try {
+    files = readdirSync(INPUT_DIR).filter((f) => f.endsWith('.in'));
+  } catch {
+    files = [];
+  }
+  files.sort();
+  try {
+    mkdirSync(OUTPUT_DIR, { recursive: true });
+  } catch {
+    /* already there */
+  }
+  for (const name of files) {
+    const id = name.slice(0, -3);
+    const input = readFileSync(`${INPUT_DIR}/${name}`);
+    const answer = filter(input);
+    writeFileSync(`${OUTPUT_DIR}/${id}.out`, answer);
+  }
+}
+
+main();
+process.exit(0);
